@@ -42,5 +42,13 @@
     "webgl",
     "webgpu",
     "fraud"
-  ]
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/x0root/browser-vm-detect.git"
+  },
+  "homepage": "https://github.com/x0root/browser-vm-detect#readme",
+  "bugs": {
+    "url": "https://github.com/x0root/browser-vm-detect/issues"
+  }
 }
