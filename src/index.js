@@ -20,7 +20,7 @@ import { parseList, parseCidr, lookupIp } from './network.js';
 import { DEFAULT_WEIGHTS, mergeWeights } from './weights.js';
 import { fromLogger } from './from-logger.js';
 
-const VERSION = '0.1.0-beta.0';
+const VERSION = '0.1.0';
 
 /**
  * Full detection. Collects a snapshot from the browser (or uses options.snapshot),

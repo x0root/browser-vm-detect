@@ -1,5 +1,5 @@
 {
-  "version": "0.1.0-beta.0",
+  "version": "0.1.0",
   "notes": "v0.1 rule set. Hard: virtual GPU name -> vm. Medium: software renderer, webglHardwareOnly false, or no WebGL -> unsure, never vm. Weak: core count and a missing WebGPU adapter are supporting reasons only and never change the verdict. Screen, window border, RAM and webdriver are recorded in signals but not scored. Timing is disabled. Weights are hand-set, not trained.",
   "bias": -4.0,
   "thresholds": {

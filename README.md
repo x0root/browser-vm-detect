@@ -1,18 +1,18 @@
 # browser-vm-detect
 
-Client-side **VM detection for the browser**. Zero dependencies, ESM, MIT. **Beta: `0.1.0-beta.0`.**
+Client-side **VM detection for the browser**. Zero dependencies, ESM, MIT. **Version: `0.1.0`.**
 
 Instant checks first (weighted log-odds, not "any two reasons"), optional deep timing test in a Web Worker, optional server-side IP list helper. Consistency mismatches are reported in a **separate `spoofing` field** and never change the VM verdict.
 
-> **Accuracy status: beta, hand-seeded weights, tested on one VM and one laptop.** Only VMware Workstation (Windows 11 guest, Edge) was tested for real. Nothing here has been measured on 300 real devices. The model exists so you can collect samples and tune it; do not present its verdict as ground truth. See [Accuracy and evaluation](#accuracy-and-evaluation).
+> **Accuracy status: early release with hand-seeded weights, tested on one VM and one laptop.** Only VMware Workstation (Windows 11 guest, Edge) was tested for real. Nothing here has been measured on 300 real devices. The model exists so you can collect samples and tune it; do not present its verdict as ground truth. See [Accuracy and evaluation](#accuracy-and-evaluation).
 
 ## Install
 
 ```sh
-npm install browser-vm-detect@beta     # resolves 0.1.0-beta.0 while in beta
+npm install browser-vm-detect     # installs the latest stable release (0.1.0)
 ```
 
-Publishing as a beta uses the `beta` npm dist-tag (`publishConfig.tag` is set; `npm publish --tag beta --access public`). If the unscoped name is already taken on npm, publish under your own scope instead (for example `@yourname/browser-vm-detect`).
+Releases are published to npm under the default `latest` dist-tag. The source lives at [x0root/browser-vm-detect](https://github.com/x0root/browser-vm-detect).
 
 ## Demo
 
@@ -71,7 +71,7 @@ if (result.verdict !== 'real') {
     "network.ip_list": "unknown"
   },
   "signals": { /* normalized snapshot, including signals.timing when deep mode ran */ },
-  "model": { "version": "0.1.0-beta.0", "bias": -4, "thresholds": { "vm": 3, "unsure": 0.5 }, "tierCaps": { /* ... */ } }
+  "model": { "version": "0.1.0", "bias": -4, "thresholds": { "vm": 3, "unsure": 0.5 }, "tierCaps": { /* ... */ } }
 }
 ```
 

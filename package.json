@@ -1,12 +1,20 @@
 {
   "name": "browser-vm-detect",
-  "version": "0.1.0-beta.1",
+  "version": "0.1.0",
   "description": "Client-side VM detection for the browser with weighted log-odds scoring, a separate spoofing report, and honest limits. Zero dependencies.",
   "type": "module",
   "license": "MIT",
   "publishConfig": {
-    "tag": "beta",
+    "tag": "latest",
     "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/x0root/browser-vm-detect.git"
+  },
+  "homepage": "https://github.com/x0root/browser-vm-detect#readme",
+  "bugs": {
+    "url": "https://github.com/x0root/browser-vm-detect/issues"
   },
   "main": "./src/index.js",
   "module": "./src/index.js",
@@ -42,13 +50,5 @@
     "webgl",
     "webgpu",
     "fraud"
-  ],
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/x0root/browser-vm-detect.git"
-  },
-  "homepage": "https://github.com/x0root/browser-vm-detect#readme",
-  "bugs": {
-    "url": "https://github.com/x0root/browser-vm-detect/issues"
-  }
+  ]
 }
