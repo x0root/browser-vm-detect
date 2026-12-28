@@ -1,6 +1,6 @@
 # browser-vm-detect
 
-Client-side **VM detection for the browser**. Zero dependencies, ESM, MIT. **Version: `0.1.0`.**
+Client-side **VM detection for the browser**. Zero dependencies, ESM, MIT. **Version: `0.1.1`.**
 
 Instant checks first (weighted log-odds, not "any two reasons"), optional deep timing test in a Web Worker, optional server-side IP list helper. Consistency mismatches are reported in a **separate `spoofing` field** and never change the VM verdict.
 
@@ -9,7 +9,7 @@ Instant checks first (weighted log-odds, not "any two reasons"), optional deep t
 ## Install
 
 ```sh
-npm install browser-vm-detect     # installs the latest stable release (0.1.0)
+npm install browser-vm-detect     # installs the latest stable release (0.1.1)
 ```
 
 Releases are published to npm under the default `latest` dist-tag. The source lives at [x0root/browser-vm-detect](https://github.com/x0root/browser-vm-detect).
@@ -73,7 +73,7 @@ if (result.verdict !== 'real') {
     "network.ip_list": "unknown"
   },
   "signals": { /* normalized snapshot, including signals.timing when deep mode ran */ },
-  "model": { "version": "0.1.0", "bias": -4, "thresholds": { "vm": 3, "unsure": 0.5 }, "tierCaps": { /* ... */ } }
+  "model": { "version": "0.1.1", "bias": -4, "thresholds": { "vm": 3, "unsure": 0.5 }, "tierCaps": { /* ... */ } }
 }
 ```
 

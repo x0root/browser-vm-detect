@@ -47,7 +47,7 @@
 </head>
 <body>
 <main>
-  <h1>browser-vm-detect <span style="color:var(--muted);font-weight:500;font-size:14px">demo v0.1.0</span></h1>
+  <h1>browser-vm-detect <span style="color:var(--muted);font-weight:500;font-size:14px">demo v0.1.1</span></h1>
   <p class="sub">
     Runs the real package bundled from <code>src/</code> and <code>weights.json</code> by <code>tools/build-demo.mjs</code> — no logic is copied into this page.
     Everything runs locally in your browser; nothing is sent anywhere. Weights are hand-set: <code>score</code> is a unitless weight sum, not a probability.
@@ -109,7 +109,7 @@
 (function (global) {
 'use strict';
 const __WEIGHTS__ = {
-  "version": "0.1.0",
+  "version": "0.1.1",
   "notes": "v0.1 rule set. Hard: virtual GPU name -> vm. Medium: software renderer, webglHardwareOnly false, or no WebGL -> unsure, never vm. Weak: core count and a missing WebGPU adapter are supporting reasons only and never change the verdict. Screen, window border, RAM and webdriver are recorded in signals but not scored. Timing is disabled. Weights are hand-set, not trained.",
   "bias": -4,
   "thresholds": {
@@ -1642,7 +1642,7 @@ function fromLogger(loggerJson) {
 
 
 
-const VERSION = '0.1.0';
+const VERSION = '0.1.1';
 
 /**
  * Full detection. Collects a snapshot from the browser (or uses options.snapshot),
