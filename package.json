@@ -1,6 +1,6 @@
 {
   "name": "browser-vm-detect",
-  "version": "0.1.0-beta.0",
+  "version": "0.1.0-beta.1",
   "description": "Client-side VM detection for the browser with weighted log-odds scoring, a separate spoofing report, and honest limits. Zero dependencies.",
   "type": "module",
   "license": "MIT",
