@@ -16,6 +16,8 @@ Releases are published to npm under the default `latest` dist-tag. The source li
 
 ## Demo
 
+**Try it live:** [vm-detect.netlify.app](https://vm-detect.netlify.app/) — opens in your browser, nothing to install, runs entirely on your device.
+
 Open [`demo.html`](demo.html) directly from disk (double-click it, or `file://` in a browser). No server, no build step, no network calls. It runs the real package bundled from `src/*.js` and `weights.json` and shows the verdict, score, reasons, separate spoofing report, and the status of every check (`hit` / `pass` / `unknown` / `disabled`), plus the raw result JSON.
 
 `demo.html` is **generated** — do not edit it by hand. After changing anything in `src/` or `weights.json`, rebuild it:
