@@ -1,0 +1,46 @@
+{
+  "name": "browser-vm-detect",
+  "version": "0.1.0-beta.0",
+  "description": "Client-side VM detection for the browser with weighted log-odds scoring, a separate spoofing report, and honest limits. Zero dependencies.",
+  "type": "module",
+  "license": "MIT",
+  "publishConfig": {
+    "tag": "beta",
+    "access": "public"
+  },
+  "main": "./src/index.js",
+  "module": "./src/index.js",
+  "types": "./types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./src/index.js"
+    },
+    "./weights.json": "./weights.json"
+  },
+  "files": [
+    "src",
+    "types",
+    "weights.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check src/index.js",
+    "build:demo": "node tools/build-demo.mjs"
+  },
+  "keywords": [
+    "vm",
+    "detection",
+    "virtual-machine",
+    "browser",
+    "fingerprint",
+    "webgl",
+    "webgpu",
+    "fraud"
+  ]
+}

@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>browser-vm-detect demo</title>
+<style>
+  :root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--text:#e6edf3;--muted:#8b949e;--real:#3fb950;--unsure:#d29922;--vm:#f85149;--accent:#58a6ff}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:20px}
+  main{max-width:900px;margin:0 auto}
+  h1{font-size:20px;margin:0 0 4px;font-weight:650}
+  h2{font-size:14px;margin:22px 0 8px;font-weight:650;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  p.sub{color:var(--muted);margin:0 0 16px;font-size:13px}
+  code{background:#161b22;border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-size:12px}
+  .bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
+  button{padding:8px 16px;font:inherit;font-weight:600;background:#238636;color:#fff;border:0;border-radius:6px;cursor:pointer}
+  button:disabled{opacity:.5;cursor:wait}
+  label.opt{display:inline-flex;gap:6px;align-items:center;color:var(--muted);font-size:13px}
+  .verdict{display:flex;gap:16px;align-items:center;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+  .badge{font-size:26px;font-weight:750;letter-spacing:.02em;padding:4px 14px;border-radius:8px;color:#0d1117}
+  .badge.real{background:var(--real)}
+  .badge.unsure{background:var(--unsure)}
+  .badge.vm{background:var(--vm)}
+  .meta{display:flex;gap:20px;flex-wrap:wrap;color:var(--muted);font-size:13px}
+  .meta b{color:var(--text);font-weight:600}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:12px}
+  tr:last-child td{border-bottom:0}
+  .tag{display:inline-block;font-size:11px;font-weight:700;padding:1px 8px;border-radius:20px;white-space:nowrap}
+  .hit{background:rgba(248,81,73,.18);color:#ff7b72}
+  .pass{background:rgba(63,185,80,.16);color:#56d364}
+  .unknown{background:rgba(139,148,158,.18);color:#b1bac4}
+  .disabled{background:rgba(88,166,255,.14);color:#79c0ff}
+  .tier{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  .empty{color:var(--muted);font-size:13px}
+  .note{color:var(--muted);font-size:12.5px;margin-top:8px}
+  .warn{color:var(--unsure)}
+  details{margin-top:16px}
+  summary{cursor:pointer;color:var(--accent);font-size:13px}
+  pre{background:#0b0f14;border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;font-size:12px;line-height:1.45;max-height:420px}
+  .cols{display:grid;grid-template-columns:1fr;gap:14px}
+  @media(min-width:760px){.cols.two{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<main>
+  <h1>browser-vm-detect <span style="color:var(--muted);font-weight:500;font-size:14px">demo v__VERSION__</span></h1>
+  <p class="sub">
+    Runs the real package bundled from <code>src/</code> and <code>weights.json</code> by <code>tools/build-demo.mjs</code> — no logic is copied into this page.
+    Everything runs locally in your browser; nothing is sent anywhere. Beta weights: <code>score</code> is a unitless weight sum, not a probability.
+  </p>
+
+  <div class="bar">
+    <button id="run">Run detect()</button>
+    <label class="opt"><input type="checkbox" id="deep"> deep timing (Web Worker, off by default in scoring)</label>
+    <span id="status" class="empty">ready</span>
+  </div>
+
+  <div class="verdict" aria-live="polite">
+    <span id="verdict" class="badge unknown">…</span>
+    <div class="meta">
+      <span>score <b id="score">–</b></span>
+      <span>spoofing <b id="spoofing">–</b></span>
+      <span>model <b id="model">–</b></span>
+    </div>
+  </div>
+
+  <div class="cols two">
+    <section>
+      <h2>Reasons (signals that fired)</h2>
+      <div class="panel" id="reasons"><span class="empty">Waiting for detect()…</span></div>
+    </section>
+    <section>
+      <h2>Spoofing (reported separately, never changes the verdict)</h2>
+      <div class="panel" id="spoof"><span class="empty">—</span></div>
+    </section>
+  </div>
+
+  <h2>Checks actually ran</h2>
+  <div class="panel">
+    <table>
+      <thead><tr><th>Check</th><th>Tier</th><th>Status</th><th>Detail / label</th></tr></thead>
+      <tbody id="checks"></tbody>
+    </table>
+    <p class="note">
+      <span class="tag pass">pass</span> data present, no signal ·
+      <span class="tag hit">hit</span> signal fired ·
+      <span class="tag unknown">unknown</span> no data (a <code>real</code> verdict with unknown GPU checks means "no evidence", not "verified clean") ·
+      <span class="tag disabled">disabled</span> not scored in this config
+    </p>
+  </div>
+
+  <details>
+    <summary>Raw result JSON and browser signals</summary>
+    <pre id="raw">–</pre>
+  </details>
+
+  <p class="note">
+    Why this page is a single file: browsers block ES module imports on <code>file://</code>, so the demo is pre-bundled from the package source.
+    In your own site use <code>import { detect } from 'browser-vm-detect'</code> instead.
+  </p>
+</main>
+
+<script>
+/*__BUNDLE__*/
+</script>
+<script>
+(function () {
+  'use strict';
+  var api = window.VmDetectLite;
+  var $ = function (id) { return document.getElementById(id); };
+  var LABELS = api.DEFAULT_WEIGHTS.checks || {};
+  var STATUS_ORDER = { hit: 0, pass: 1, unknown: 2, disabled: 3 };
+
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function render(result) {
+    var v = result.verdict;
+    var badge = $('verdict');
+    badge.className = 'badge ' + v;
+    badge.textContent = v.toUpperCase();
+    $('score').textContent = String(result.score);
+    $('spoofing').textContent = result.spoofing;
+    $('model').textContent = result.model.version;
+
+    // Reasons
+    var reasons = result.reasons || [];
+    $('reasons').innerHTML = reasons.length
+      ? '<table><thead><tr><th>Signal</th><th>Tier</th><th>Weight</th><th>Detail</th></tr></thead><tbody>' +
+        reasons.map(function (r) {
+          return '<tr><td><b>' + esc(r.label) + '</b></td><td class="tier">' + esc(r.tier) + '</td><td>' + esc(r.weight) +
+            '</td><td>' + esc(r.detail) + '</td></tr>';
+        }).join('') + '</tbody></table>'
+      : '<span class="empty">No signal fired. See the checks table below for what was actually evaluated.</span>';
+
+    // Spoofing
+    var sr = result.spoofingReasons || [];
+    $('spoof').innerHTML = sr.length
+      ? '<table><thead><tr><th>Mismatch</th><th>Detail</th></tr></thead><tbody>' +
+        sr.map(function (r) {
+          return '<tr><td><b>' + esc(r.label) + '</b></td><td>' + esc(r.detail) + '</td></tr>';
+        }).join('') + '</tbody></table>'
+      : '<span class="empty">' + (result.spoofing === 'no' ? 'Consistency checks ran and found no mismatch.' : 'Not enough API data to run consistency checks.') + '</span>';
+
+    // Checks
+    var ids = Object.keys(result.checks || {});
+    ids.sort(function (a, b) {
+      var d = (STATUS_ORDER[result.checks[a]] || 9) - (STATUS_ORDER[result.checks[b]] || 9);
+      return d !== 0 ? d : a.localeCompare(b);
+    });
+    $('checks').innerHTML = ids.map(function (id) {
+      var status = result.checks[id];
+      var c = LABELS[id];
+      var tier = c ? c.tier : (id.indexOf('network.') === 0 ? 'network' : '');
+      var hit = reasons.filter(function (r) { return r.id === id; })[0];
+      var detail = hit ? hit.detail : (c ? c.label : (id === 'network.ip_list' ? 'IP is in a VPN/datacenter list' : ''));
+      if (status === 'unknown') detail = 'no data available for this check';
+      if (status === 'disabled') detail = 'not scored in this configuration';
+      return '<tr><td><code>' + esc(id) + '</code></td><td class="tier">' + esc(tier) + '</td>' +
+        '<td><span class="tag ' + esc(status) + '">' + esc(status) + '</span></td><td>' + esc(detail) + '</td></tr>';
+    }).join('');
+
+    var raw = JSON.parse(JSON.stringify(result));
+    delete raw.signals; // shown separately below so the JSON stays readable
+    $('raw').textContent = JSON.stringify(raw, null, 2) + '\n\n// signals\n' + JSON.stringify(result.signals, null, 2);
+  }
+
+  async function run() {
+    var btn = $('run');
+    btn.disabled = true;
+    $('status').textContent = 'collecting browser signals…';
+    try {
+      var result = await api.detect({ deep: $('deep').checked });
+      render(result);
+      $('status').textContent = 'done at ' + new Date().toLocaleTimeString();
+    } catch (e) {
+      $('status').textContent = 'error: ' + (e && e.message ? e.message : String(e));
+      $('raw').textContent = String(e && e.stack ? e.stack : e);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  $('run').addEventListener('click', run);
+  if (!api) {
+    $('status').textContent = 'bundle failed to load';
+    $('raw').textContent = 'window.VmDetectLite is undefined';
+    return;
+  }
+  run();
+})();
+</script>
+</body>
+</html>

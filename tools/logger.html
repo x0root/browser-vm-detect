@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vm-detect sample logger</title>
+<style>
+  body{font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;margin:20px;max-width:960px;background:#0d1117;color:#e6edf3}
+  h1{font-size:18px;margin:0 0 6px}
+  p{color:#8b949e;margin:0 0 12px}
+  label{display:inline-block;margin:0 12px 10px 0}
+  input{padding:6px 8px;font:inherit;background:#161b22;color:#e6edf3;border:1px solid #30363d;border-radius:6px}
+  button{padding:8px 14px;font:inherit;margin:0 8px 10px 0;background:#238636;color:#fff;border:0;border-radius:6px;cursor:pointer}
+  button.secondary{background:#30363d}
+  pre{background:#161b22;border:1px solid #30363d;padding:12px;border-radius:8px;overflow:auto;font-size:12px;line-height:1.45}
+</style>
+</head>
+<body>
+<h1>vm-detect sample logger</h1>
+<p>Collects raw browser signals (schema <code>vm-logger/1</code>). Open in the browser under test, set a label, then copy or download the JSON. Do not add identifying data.</p>
+<label>Label <input id="label" placeholder="e.g. host, vbox-3d-off, vmware-win11" size="34"></label><br>
+<button id="copy">Copy JSON</button>
+<button id="download" class="secondary">Download JSON</button>
+<pre id="out">collecting…</pre>
+<script>
+const tryGet = (fn, fallback = null) => { try { const v = fn(); return v === undefined ? fallback : v; } catch (e) { return { error: String(e) }; } };
+const tryAsync = async (fn) => { try { return await fn(); } catch (e) { return { error: String(e) }; } };
+
+function probeWebGL(kind) {
+  let createElement;
+  try { createElement = document?.createElement; } catch (e) { return { available: false, error: String(e), eventError: null }; }
+  if (typeof createElement !== 'function') return { available: false, error: 'no-document', eventError: null };
+  let canvas;
+  try { canvas = createElement.call(document, 'canvas'); } catch (e) { return { available: false, error: String(e), eventError: null }; }
+  if (!canvas) return { available: false, error: 'canvas-unavailable', eventError: null };
+  if (typeof canvas.getContext !== 'function' || typeof canvas.addEventListener !== 'function') {
+    return { available: false, error: 'canvas-unavailable', eventError: null };
+  }
+  let eventError = null;
+  try {
+    canvas.addEventListener('webglcontextcreationerror', (e) => { eventError = (e && e.statusMessage) || 'context creation error'; }, { once: true });
+  } catch (e) { return { available: false, error: String(e), eventError: null }; }
+  let gl;
+  try { gl = canvas.getContext(kind); } catch (e) { return { available: false, error: String(e), eventError }; }
+  if (!gl) return { available: false, eventError };
+  const ext = tryGet(() => gl.getExtension('WEBGL_debug_renderer_info'));
+  const hasExt = ext && !ext.error;
+  return {
+    available: true,
+    version: tryGet(() => gl.getParameter(gl.VERSION)),
+    shadingLanguage: tryGet(() => gl.getParameter(gl.SHADING_LANGUAGE_VERSION)),
+    renderer: tryGet(() => gl.getParameter(gl.RENDERER)),
+    vendor: tryGet(() => gl.getParameter(gl.VENDOR)),
+    unmaskedRenderer: hasExt ? tryGet(() => gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : null,
+    unmaskedVendor: hasExt ? tryGet(() => gl.getParameter(ext.UNMASKED_VENDOR_WEBGL)) : null,
+    rendererSource: hasExt ? 'unmasked' : 'masked',
+    maxTextureSize: tryGet(() => gl.getParameter(gl.MAX_TEXTURE_SIZE)),
+    extensions: tryGet(() => gl.getSupportedExtensions() || [], [])
+  };
+}
+
+function probeWebGLHardwareOnly() {
+  let createElement;
+  try { createElement = document?.createElement; } catch (e) { return null; }
+  if (typeof createElement !== 'function') return null;
+  let probed = false;
+  for (const kind of ['webgl2', 'webgl']) {
+    let canvas;
+    try { canvas = createElement.call(document, 'canvas'); } catch (e) { continue; }
+    if (!canvas || typeof canvas.getContext !== 'function' || typeof canvas.addEventListener !== 'function') continue;
+    try {
+      canvas.addEventListener('webglcontextcreationerror', () => {}, { once: true });
+      const gl = canvas.getContext(kind, { failIfMajorPerformanceCaveat: true });
+      if (gl) {
+        if (typeof gl.getParameter !== 'function') continue;
+        gl.getParameter(gl.VERSION);
+        return true;
+      }
+      probed = true;
+    } catch (e) { /* context creation failed: not a clean result */ }
+  }
+  return probed ? false : null;
+}
+
+async function probeWebGPU() {
+  try {
+    if (!navigator) return { available: true, error: 'no-navigator' };
+    const gpu = navigator.gpu;
+    if (!gpu) return { available: false };
+    if (typeof gpu.requestAdapter !== 'function') return { available: true, error: 'requestAdapter is not a function' };
+    const adapter = await gpu.requestAdapter();
+    if (!adapter) return { available: true, adapter: null };
+    let info = adapter.info;
+    if (!info && typeof adapter.requestAdapterInfo === 'function') {
+      try {
+        const pending = adapter.requestAdapterInfo();
+        info = pending && typeof pending.then === 'function' ? await pending : null;
+      } catch (e) { info = null; }
+    }
+    return {
+      available: true,
+      vendor: info?.vendor ?? '',
+      architecture: info?.architecture ?? '',
+      device: info?.device ?? '',
+      description: info?.description ?? '',
+      fallback: adapter.isFallbackAdapter === true || info?.isFallbackAdapter === true
+    };
+  } catch (e) { return { available: true, error: String(e) }; }
+}
+
+async function probeUAData() {
+  try {
+    const uad = navigator?.userAgentData;
+    if (!uad) return null;
+    const base = { brands: Array.isArray(uad.brands) ? uad.brands.slice() : [], mobile: uad.mobile === true, platform: typeof uad.platform === 'string' ? uad.platform : '' };
+    if (typeof uad.getHighEntropyValues !== 'function') return base;
+    const pending = uad.getHighEntropyValues([
+      'architecture', 'bitness', 'model', 'platformVersion', 'uaFullVersion', 'fullVersionList', 'formFactors'
+    ]);
+    if (!pending || typeof pending.then !== 'function') return { ...base, error: 'getHighEntropyValues did not return a promise' };
+    const high = await pending;
+    return high && typeof high === 'object' ? { ...base, ...high } : { ...base, error: 'getHighEntropyValues resolved to a non-object' };
+  } catch (e) {
+    return { brands: [], mobile: false, platform: '', error: String(e) };
+  }
+}
+
+(async () => {
+  const dpr = devicePixelRatio || 1;
+  const result = {
+    schema: 'vm-logger/1',
+    label: document.getElementById('label').value.trim() || null,
+    collectedAt: new Date().toISOString(),
+    secureContext: isSecureContext,
+    userAgent: navigator.userAgent,
+    platform: navigator.platform,
+    languages: navigator.languages,
+    timezone: tryGet(() => Intl.DateTimeFormat().resolvedOptions().timeZone),
+    hardwareConcurrency: navigator.hardwareConcurrency ?? null,
+    deviceMemory: navigator.deviceMemory ?? null,
+    webdriver: navigator.webdriver === true,
+    maxTouchPoints: navigator.maxTouchPoints ?? null,
+    screen: {
+      width: screen.width, height: screen.height,
+      availWidth: screen.availWidth, availHeight: screen.availHeight,
+      colorDepth: screen.colorDepth,
+      orientationAngle: tryGet(() => screen.orientation?.angle)
+    },
+    window: {
+      outerWidth, outerHeight, innerWidth, innerHeight,
+      devicePixelRatio: dpr
+    },
+    physicalWidth: Math.round(screen.width * dpr),
+    physicalHeight: Math.round(screen.height * dpr),
+    webglHardwareOnly: probeWebGLHardwareOnly(),
+    webgl2: probeWebGL('webgl2'),
+    webgl1: probeWebGL('webgl'),
+    webgpu: await tryAsync(probeWebGPU),
+    uaData: await tryAsync(probeUAData)
+  };
+  const json = JSON.stringify(result, null, 2);
+  document.getElementById('out').textContent = json;
+  document.getElementById('copy').onclick = () => navigator.clipboard.writeText(json);
+  document.getElementById('download').onclick = () => {
+    const label = (document.getElementById('label').value.trim() || 'sample').replace(/[^a-z0-9._-]+/gi, '-');
+    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `vm-sample-${label}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+})();
+</script>
+</body>
+</html>

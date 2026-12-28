@@ -1,0 +1,72 @@
+{
+  "version": "0.1.0-beta.0",
+  "notes": "v0.1 rule set. Hard: virtual GPU name -> vm. Medium: software renderer, webglHardwareOnly false, or no WebGL -> unsure, never vm. Weak: core count and a missing WebGPU adapter are supporting reasons only and never change the verdict. Screen, window border, RAM and webdriver are recorded in signals but not scored. Timing is disabled. Weights are hand-set, not trained.",
+  "bias": -4.0,
+  "thresholds": {
+    "vm": 3.0,
+    "unsure": 0.5
+  },
+  "tierCaps": {
+    "hard": 20.0,
+    "medium": 5.5,
+    "weak": 1.0,
+    "timing": 2.0,
+    "network": 1.5
+  },
+  "checks": {
+    "hard.vm_gpu_renderer": {
+      "tier": "hard",
+      "weight": 8.0,
+      "label": "virtual GPU renderer name"
+    },
+    "hard.vm_gpu_vendor": {
+      "tier": "hard",
+      "weight": 6.0,
+      "label": "virtual GPU vendor name"
+    },
+    "medium.software_renderer": {
+      "tier": "medium",
+      "weight": 4.5,
+      "label": "software renderer (SwiftShader / llvmpipe / Basic Render Driver)"
+    },
+    "medium.webgl_no_hardware": {
+      "tier": "medium",
+      "weight": 4.5,
+      "label": "WebGL reports no hardware acceleration (webglHardwareOnly false)"
+    },
+    "medium.no_webgl": {
+      "tier": "medium",
+      "weight": 5.0,
+      "label": "WebGL unavailable"
+    },
+    "weak.few_cores": {
+      "tier": "weak",
+      "weight": 1.0,
+      "label": "2 or fewer CPU cores"
+    },
+    "weak.low_cores": {
+      "tier": "weak",
+      "weight": 0.5,
+      "label": "3-4 CPU cores"
+    },
+    "weak.no_webgpu_adapter": {
+      "tier": "weak",
+      "weight": 0.25,
+      "label": "WebGPU available but no adapter"
+    },
+    "timing.slow_readback": {
+      "tier": "timing",
+      "weight": 1.5,
+      "label": "slow GPU draw/readback vs CPU (uncalibrated)"
+    }
+  },
+  "timing": {
+    "enabled": false,
+    "thresholdRatio": 4.0,
+    "note": "Off for v0.1. The measurement is still returned in signals.timing."
+  },
+  "network": {
+    "enabled": true,
+    "maxPerCheck": 1.0
+  }
+}

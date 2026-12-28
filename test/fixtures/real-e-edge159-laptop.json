@@ -1,0 +1,30 @@
+{
+  "schema": "vm-logger/1",
+  "condensed": true,
+  "source": "Condensed from a real run (2026-12-27). Fields not in the shared notes are omitted, not measured. Run E: real laptop, Edge 159.",
+  "label": "real-laptop-edge159",
+  "secureContext": true,
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+  "platform": "Win32",
+  "uaData": { "platform": "Windows", "mobile": false, "architecture": "x86", "bitness": "64" },
+  "hardwareConcurrency": 12,
+  "deviceMemory": 8,
+  "webdriver": false,
+  "maxTouchPoints": 0,
+  "screen": { "width": 1536, "height": 864 },
+  "window": { "devicePixelRatio": 1.25 },
+  "webglHardwareOnly": true,
+  "webgl2": {
+    "available": true,
+    "maxTextureSize": 16384,
+    "unmaskedRenderer": "ANGLE (Intel, Intel(R) UHD Graphics (0x0000468B) Direct3D11 vs_5_0 ps_5_0, D3D11)"
+  },
+  "webgl1": {
+    "available": true,
+    "maxTextureSize": 16384,
+    "unmaskedRenderer": "ANGLE (Intel, Intel(R) UHD Graphics (0x0000468B) Direct3D11 vs_5_0 ps_5_0, D3D11)"
+  },
+  "webgpu": { "available": true, "vendor": "intel", "architecture": "gen-12lp", "device": "", "description": "", "fallback": false },
+  "voices": { "count": 321, "local": 0 },
+  "devices": { "audioinput": 1, "audiooutput": 1, "videoinput": 1 }
+}

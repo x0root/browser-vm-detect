@@ -1,0 +1,30 @@
+{
+  "schema": "vm-logger/1",
+  "condensed": true,
+  "source": "Condensed from a real run (2026-12-27). Fields not in the shared notes are omitted, not measured. Run C: VMware Workstation Windows 11, 3D acceleration on, Edge 159, --ignore-gpu-blocklist enabled.",
+  "label": "vmware-3d-on-edge159-gpu-blocklist-ignored",
+  "secureContext": true,
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36 Edg/159.0.0.0",
+  "platform": "Win32",
+  "uaData": { "platform": "Windows", "mobile": false, "architecture": "x86", "bitness": "64" },
+  "hardwareConcurrency": 1,
+  "deviceMemory": 4,
+  "webdriver": false,
+  "maxTouchPoints": 0,
+  "screen": { "width": 1170, "height": 580 },
+  "window": { "devicePixelRatio": 1 },
+  "webglHardwareOnly": true,
+  "webgl2": {
+    "available": true,
+    "maxTextureSize": 16384,
+    "unmaskedRenderer": "ANGLE (VMware, VMware SVGA 3D (0x00000405) Direct3D11 vs_5_0 ps_5_0, D3D11)"
+  },
+  "webgl1": {
+    "available": true,
+    "maxTextureSize": 16384,
+    "unmaskedRenderer": "ANGLE (VMware, VMware SVGA 3D (0x00000405) Direct3D11 vs_5_0 ps_5_0, D3D11)"
+  },
+  "webgpu": { "available": true, "adapter": null },
+  "voices": { "count": 321, "local": 0 },
+  "devices": { "audioinput": 1, "audiooutput": 1, "videoinput": 0 }
+}

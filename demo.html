@@ -1,0 +1,1791 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>browser-vm-detect demo</title>
+<style>
+  :root{--bg:#0d1117;--panel:#161b22;--line:#30363d;--text:#e6edf3;--muted:#8b949e;--real:#3fb950;--unsure:#d29922;--vm:#f85149;--accent:#58a6ff}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:20px}
+  main{max-width:900px;margin:0 auto}
+  h1{font-size:20px;margin:0 0 4px;font-weight:650}
+  h2{font-size:14px;margin:22px 0 8px;font-weight:650;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  p.sub{color:var(--muted);margin:0 0 16px;font-size:13px}
+  code{background:#161b22;border:1px solid var(--line);border-radius:4px;padding:1px 5px;font-size:12px}
+  .bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
+  button{padding:8px 16px;font:inherit;font-weight:600;background:#238636;color:#fff;border:0;border-radius:6px;cursor:pointer}
+  button:disabled{opacity:.5;cursor:wait}
+  label.opt{display:inline-flex;gap:6px;align-items:center;color:var(--muted);font-size:13px}
+  .verdict{display:flex;gap:16px;align-items:center;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+  .badge{font-size:26px;font-weight:750;letter-spacing:.02em;padding:4px 14px;border-radius:8px;color:#0d1117}
+  .badge.real{background:var(--real)}
+  .badge.unsure{background:var(--unsure)}
+  .badge.vm{background:var(--vm)}
+  .meta{display:flex;gap:20px;flex-wrap:wrap;color:var(--muted);font-size:13px}
+  .meta b{color:var(--text);font-weight:600}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:12px}
+  tr:last-child td{border-bottom:0}
+  .tag{display:inline-block;font-size:11px;font-weight:700;padding:1px 8px;border-radius:20px;white-space:nowrap}
+  .hit{background:rgba(248,81,73,.18);color:#ff7b72}
+  .pass{background:rgba(63,185,80,.16);color:#56d364}
+  .unknown{background:rgba(139,148,158,.18);color:#b1bac4}
+  .disabled{background:rgba(88,166,255,.14);color:#79c0ff}
+  .tier{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  .empty{color:var(--muted);font-size:13px}
+  .note{color:var(--muted);font-size:12.5px;margin-top:8px}
+  .warn{color:var(--unsure)}
+  details{margin-top:16px}
+  summary{cursor:pointer;color:var(--accent);font-size:13px}
+  pre{background:#0b0f14;border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto;font-size:12px;line-height:1.45;max-height:420px}
+  .cols{display:grid;grid-template-columns:1fr;gap:14px}
+  @media(min-width:760px){.cols.two{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<main>
+  <h1>browser-vm-detect <span style="color:var(--muted);font-weight:500;font-size:14px">demo v0.1.0-beta.0</span></h1>
+  <p class="sub">
+    Runs the real package bundled from <code>src/</code> and <code>weights.json</code> by <code>tools/build-demo.mjs</code> — no logic is copied into this page.
+    Everything runs locally in your browser; nothing is sent anywhere. Beta weights: <code>score</code> is a unitless weight sum, not a probability.
+  </p>
+
+  <div class="bar">
+    <button id="run">Run detect()</button>
+    <label class="opt"><input type="checkbox" id="deep"> deep timing (Web Worker, off by default in scoring)</label>
+    <span id="status" class="empty">ready</span>
+  </div>
+
+  <div class="verdict" aria-live="polite">
+    <span id="verdict" class="badge unknown">…</span>
+    <div class="meta">
+      <span>score <b id="score">–</b></span>
+      <span>spoofing <b id="spoofing">–</b></span>
+      <span>model <b id="model">–</b></span>
+    </div>
+  </div>
+
+  <div class="cols two">
+    <section>
+      <h2>Reasons (signals that fired)</h2>
+      <div class="panel" id="reasons"><span class="empty">Waiting for detect()…</span></div>
+    </section>
+    <section>
+      <h2>Spoofing (reported separately, never changes the verdict)</h2>
+      <div class="panel" id="spoof"><span class="empty">—</span></div>
+    </section>
+  </div>
+
+  <h2>Checks actually ran</h2>
+  <div class="panel">
+    <table>
+      <thead><tr><th>Check</th><th>Tier</th><th>Status</th><th>Detail / label</th></tr></thead>
+      <tbody id="checks"></tbody>
+    </table>
+    <p class="note">
+      <span class="tag pass">pass</span> data present, no signal ·
+      <span class="tag hit">hit</span> signal fired ·
+      <span class="tag unknown">unknown</span> no data (a <code>real</code> verdict with unknown GPU checks means "no evidence", not "verified clean") ·
+      <span class="tag disabled">disabled</span> not scored in this config
+    </p>
+  </div>
+
+  <details>
+    <summary>Raw result JSON and browser signals</summary>
+    <pre id="raw">–</pre>
+  </details>
+
+  <p class="note">
+    Why this page is a single file: browsers block ES module imports on <code>file://</code>, so the demo is pre-bundled from the package source.
+    In your own site use <code>import { detect } from 'browser-vm-detect'</code> instead.
+  </p>
+</main>
+
+<script>
+// Generated by tools/build-demo.mjs from src/*.js and weights.json. Do not edit by hand.
+(function (global) {
+'use strict';
+const __WEIGHTS__ = {
+  "version": "0.1.0-beta.0",
+  "notes": "v0.1 rule set. Hard: virtual GPU name -> vm. Medium: software renderer, webglHardwareOnly false, or no WebGL -> unsure, never vm. Weak: core count and a missing WebGPU adapter are supporting reasons only and never change the verdict. Screen, window border, RAM and webdriver are recorded in signals but not scored. Timing is disabled. Weights are hand-set, not trained.",
+  "bias": -4,
+  "thresholds": {
+    "vm": 3,
+    "unsure": 0.5
+  },
+  "tierCaps": {
+    "hard": 20,
+    "medium": 5.5,
+    "weak": 1,
+    "timing": 2,
+    "network": 1.5
+  },
+  "checks": {
+    "hard.vm_gpu_renderer": {
+      "tier": "hard",
+      "weight": 8,
+      "label": "virtual GPU renderer name"
+    },
+    "hard.vm_gpu_vendor": {
+      "tier": "hard",
+      "weight": 6,
+      "label": "virtual GPU vendor name"
+    },
+    "medium.software_renderer": {
+      "tier": "medium",
+      "weight": 4.5,
+      "label": "software renderer (SwiftShader / llvmpipe / Basic Render Driver)"
+    },
+    "medium.webgl_no_hardware": {
+      "tier": "medium",
+      "weight": 4.5,
+      "label": "WebGL reports no hardware acceleration (webglHardwareOnly false)"
+    },
+    "medium.no_webgl": {
+      "tier": "medium",
+      "weight": 5,
+      "label": "WebGL unavailable"
+    },
+    "weak.few_cores": {
+      "tier": "weak",
+      "weight": 1,
+      "label": "2 or fewer CPU cores"
+    },
+    "weak.low_cores": {
+      "tier": "weak",
+      "weight": 0.5,
+      "label": "3-4 CPU cores"
+    },
+    "weak.no_webgpu_adapter": {
+      "tier": "weak",
+      "weight": 0.25,
+      "label": "WebGPU available but no adapter"
+    },
+    "timing.slow_readback": {
+      "tier": "timing",
+      "weight": 1.5,
+      "label": "slow GPU draw/readback vs CPU (uncalibrated)"
+    }
+  },
+  "timing": {
+    "enabled": false,
+    "thresholdRatio": 4,
+    "note": "Off for v0.1. The measurement is still returned in signals.timing."
+  },
+  "network": {
+    "enabled": true,
+    "maxPerCheck": 1
+  }
+};
+const defaults = __WEIGHTS__; // stands in for the weights.json import
+
+// ---- src/weights.js ----
+/** Default weights, as shipped in weights.json. Treat as read-only. */
+const DEFAULT_WEIGHTS = defaults;
+
+const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function isObject(v) {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+/** Deep-clone JSON-like values without ever writing through __proto__. */
+function cloneValue(value) {
+  if (Array.isArray(value)) return value.map(cloneValue);
+  if (!isObject(value)) return value;
+  const out = {};
+  for (const [key, child] of Object.entries(value)) {
+    if (UNSAFE_KEYS.has(key)) continue;
+    out[key] = cloneValue(child);
+  }
+  return out;
+}
+
+function deepMerge(base, override) {
+  const out = cloneValue(base);
+  for (const [key, value] of Object.entries(override || {})) {
+    if (UNSAFE_KEYS.has(key)) continue;
+    if (isObject(value) && isObject(out[key])) out[key] = deepMerge(out[key], value);
+    else out[key] = cloneValue(value);
+  }
+  return out;
+}
+
+/**
+ * Merge a partial weights override over the defaults (e.g. for tuning).
+ * Nested objects (thresholds, tierCaps, checks, timing, network) merge per key.
+ * Always returns a deep clone: editing the result never mutates `base`.
+ */
+function mergeWeights(base, override) {
+  return deepMerge(isObject(base) ? base : DEFAULT_WEIGHTS, override);
+}
+
+function checkWeight(weights, id) {
+  const c = weights?.checks?.[id];
+  return c && typeof c.weight === 'number' ? c : null;
+}
+
+// ---- src/patterns.js ----
+/**
+ * Classification patterns. Kept in one place so tuning the model is a
+ * weights.json change, and tuning the *names* is a change here.
+ */
+
+/**
+ * Hard tier: virtual GPU names. Strong evidence when present on an
+ * untampered VM, but no match proves nothing (and these strings are easy
+ * to spoof). "Basic Render" / "Standard VGA" are deliberately NOT here.
+ */
+const VIRTUAL_GPU =
+  /vmware|svga3d|virtualbox|parallels|virgl|qxl|paravirtual|virtio|bochs|hyper-v|innotek|oracle vm|vbox/i;
+
+/** Hard tier: vendor strings that only appear on virtual adapters. */
+const VIRTUAL_VENDOR = /vmware|parallels|virtualbox|innotek|xen|qemu|bochs|red hat|virtio|oracle/i;
+
+/**
+ * Medium tier: software rendering / no hardware acceleration.
+ * Real PCs with missing drivers can land here too, so it can reach
+ * "unsure" on its own but never "vm".
+ */
+const SOFTWARE_GPU =
+  /swiftshader|llvmpipe|softpipe|software rasterizer|basic render|basic display|microsoft basic|mesa offscreen|offscreen/i;
+
+/** Medium tier: generic adapter strings that also appear on real PCs missing drivers. */
+const GENERIC_VGA = /standard vga|generic vga|standard display adapter|vgasave/i;
+
+const HEADLESS_UA = /HeadlessChrome/i;
+
+const TINY_SCREENS = new Set(['800x600', '1024x768', '640x480']);
+
+function isTinyScreen(width, height) {
+  return TINY_SCREENS.has(`${width}x${height}`);
+}
+
+const FAMILY_ORDER = [
+  ['vmware', /vmware|svga3d/i],
+  ['virtualbox', /virtualbox|vbox/i],
+  ['parallels', /parallels/i],
+  ['qxl', /qxl|red hat/i],
+  ['virtio', /virtio|virgl/i],
+  ['bochs', /bochs/i],
+  ['xen', /xen\b/i],
+  ['intel', /intel/i],
+  ['nvidia', /nvidia|geforce|quadro|\brtx\b|\bgtx\b/i],
+  ['amd', /amd\b|radeon|\bati\b/i],
+  ['apple', /apple|\bmetal\b/i],
+  ['qualcomm', /qualcomm|adreno/i],
+  ['arm', /\barm\b|\bmali\b/i],
+  ['microsoft', /microsoft|\bwarp\b/i],
+  ['google', /google/i]
+];
+
+/**
+ * Map a GPU vendor/renderer string to a vendor family.
+ * Returns null when nothing recognizable is found.
+ * "google" is the ANGLE wrapper and is never used for mismatch checks.
+ */
+function vendorFamily(input) {
+  if (typeof input !== 'string' || !input.trim()) return null;
+  for (const [family, re] of FAMILY_ORDER) {
+    if (re.test(input)) return family;
+  }
+  return null;
+}
+
+/** Map a webgpu adapter vendor string ("intel", "nvidia", ...) to the same families. */
+function webgpuFamily(input) {
+  return vendorFamily(typeof input === 'string' ? input : '');
+}
+
+const PLATFORM_MAP = [
+  ['windows', /^win/i],
+  ['macos', /^mac/i],
+  ['android', /android/i],
+  ['ios', /iphone|ipad|ipod/i],
+  ['chromeos', /cros/i],
+  ['linux', /linux/i]
+];
+
+/** Map navigator.platform or UA-CH platform to a coarse family. */
+function platformFamily(input) {
+  if (typeof input !== 'string' || !input.trim()) return null;
+  for (const [family, re] of PLATFORM_MAP) {
+    if (re.test(input)) return family;
+  }
+  return null;
+}
+
+/** Map a UA-CH platform value ("Windows", "macOS", "Android", "Chrome OS", "Linux", "iOS"). */
+function uachPlatformFamily(input) {
+  if (typeof input !== 'string' || !input.trim()) return null;
+  const v = input.toLowerCase();
+  if (v.includes('win')) return 'windows';
+  if (v.includes('mac')) return 'macos';
+  if (v.includes('android')) return 'android';
+  if (v.includes('ios')) return 'ios';
+  if (v.includes('chrome')) return 'chromeos';
+  if (v.includes('linux')) return 'linux';
+  return null;
+}
+
+function majorVersion(version) {
+  if (typeof version !== 'string') return null;
+  const m = version.match(/^(\d+)/);
+  return m ? Number(m[1]) : null;
+}
+
+/** Extract the Chrome/Chromium major from a UA string. Null for HeadlessChrome. */
+function uaChromeMajor(ua) {
+  if (typeof ua !== 'string' || HEADLESS_UA.test(ua)) return null;
+  const m = ua.match(/(?:Chrome|Chromium)\/(\d+)/);
+  return m ? Number(m[1]) : null;
+}
+
+/** Extract a major version from UA-CH fullVersionList for the Chrome/Chromium brand. */
+function uachChromeMajor(fullVersionList) {
+  if (!Array.isArray(fullVersionList)) return null;
+  for (const entry of fullVersionList) {
+    if (!entry || typeof entry.brand !== 'string') continue;
+    if (entry.brand === 'Google Chrome' || entry.brand === 'Chromium') {
+      return majorVersion(String(entry.version ?? ''));
+    }
+  }
+  return null;
+}
+
+// ---- src/network.js ----
+/**
+ * Optional server-side helper: match an IP against a list of CIDR ranges
+ * (for example X4BNet's lists_vpn, MIT licensed). The list includes VPNs as
+ * well as datacenter/hosting ranges, so treat a hit as a weak signal only.
+ *
+ * Pure functions, no Node built-ins: works in Node, Workers, and browsers.
+ */
+
+function ipv4ToBigInt(ip) {
+  const parts = String(ip).trim().split('.');
+  if (parts.length !== 4) return null;
+  let out = 0n;
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const n = Number(part);
+    if (n < 0 || n > 255) return null;
+    out = (out << 8n) | BigInt(n);
+  }
+  return out;
+}
+
+function ipv6ToBigInt(ip) {
+  let text = String(ip).trim().toLowerCase();
+  if (text.includes('%')) text = text.split('%')[0];
+  if (!text.includes(':')) return null;
+
+  // Embedded IPv4 tail (e.g. ::ffff:1.2.3.4)
+  const lastColon = text.lastIndexOf(':');
+  const tail = text.slice(lastColon + 1);
+  if (tail.includes('.')) {
+    const v4 = ipv4ToBigInt(tail);
+    if (v4 == null) return null;
+    const hi = Number((v4 >> 16n) & 0xffffn).toString(16);
+    const lo = Number(v4 & 0xffffn).toString(16);
+    text = `${text.slice(0, lastColon + 1)}${hi}:${lo}`;
+  }
+
+  const halves = text.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves.length === 2 && halves[1] ? halves[1].split(':') : [];
+  if (halves.length === 1 && left.length !== 8) return null;
+  if (halves.length === 2 && left.length + right.length > 7) return null;
+  const groups = [...left, ...Array(8 - left.length - right.length).fill('0'), ...right];
+  if (groups.length !== 8) return null;
+
+  let out = 0n;
+  for (const g of groups) {
+    if (!/^[0-9a-f]{1,4}$/.test(g)) return null;
+    out = (out << 16n) | BigInt(parseInt(g, 16));
+  }
+  return out;
+}
+
+function parseIp(ip) {
+  const text = String(ip ?? '').trim();
+  if (text.includes(':')) {
+    const v = ipv6ToBigInt(text);
+    return v == null ? null : { family: 'v6', value: v };
+  }
+  const v = ipv4ToBigInt(text);
+  return v == null ? null : { family: 'v4', value: v };
+}
+
+function rangeFrom(family, value, prefix, cidr) {
+  const bits = family === 'v4' ? 32 : 128;
+  if (!Number.isInteger(prefix) || prefix < 0 || prefix > bits) return null;
+  const hostBits = BigInt(bits - prefix);
+  const start = (value >> hostBits) << hostBits;
+  const end = start + ((1n << hostBits) - 1n);
+  return { family, cidr, start, end };
+}
+
+/** Parse "ip/prefix" or a bare IP into a range entry. Null when invalid. */
+function parseCidr(text) {
+  const cleaned = String(text ?? '').trim();
+  if (!cleaned) return null;
+  const [ipPart, prefixPart] = cleaned.split('/');
+  const parsed = parseIp(ipPart);
+  if (!parsed) return null;
+  const bits = parsed.family === 'v4' ? 32 : 128;
+  let prefix = bits;
+  if (prefixPart !== undefined) {
+    if (!/^\d{1,3}$/.test(prefixPart)) return null;
+    prefix = Number(prefixPart);
+  }
+  return rangeFrom(parsed.family, parsed.value, prefix, cleaned);
+}
+
+/**
+ * Parse a newline-separated CIDR list (comments with # allowed).
+ * @returns {{ v4: Array, v6: Array, count: number }}
+ */
+function parseList(text) {
+  const v4 = [];
+  const v6 = [];
+  let invalid = 0;
+  for (const rawLine of String(text ?? '').split(/\r?\n/)) {
+    const line = rawLine.replace(/#.*$/, '').trim();
+    if (!line || /\s/.test(line)) continue;
+    const entry = parseCidr(line);
+    if (!entry) {
+      invalid++;
+      continue;
+    }
+    (entry.family === 'v4' ? v4 : v6).push(entry);
+  }
+  const cmp = (a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0);
+  v4.sort(cmp);
+  v6.sort(cmp);
+  return { v4, v6, count: v4.length + v6.length, invalid };
+}
+
+// Sorted entries -> prefix maximum of `end` for each index. Cached per array.
+// The prefix max is non-decreasing, so a covering range can be found with two
+// binary searches even when ranges overlap or nest.
+const PREFIX_MAX = new WeakMap();
+
+function prefixMaxEnds(entries) {
+  let maxes = PREFIX_MAX.get(entries);
+  if (maxes && maxes.length === entries.length) return maxes;
+  maxes = new Array(entries.length);
+  let max = null;
+  for (let i = 0; i < entries.length; i++) {
+    const end = entries[i].end;
+    if (max === null || end > max) max = end;
+    maxes[i] = max;
+  }
+  PREFIX_MAX.set(entries, maxes);
+  return maxes;
+}
+
+function find(entries, value) {
+  if (!entries.length) return null;
+
+  // Last entry whose start is <= value.
+  let lo = 0;
+  let hi = entries.length - 1;
+  let last = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (entries[mid].start <= value) {
+      last = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  if (last < 0) return null;
+
+  // Does any entry up to `last` end at or after value?
+  const maxes = prefixMaxEnds(entries);
+  if (maxes[last] < value) return null;
+
+  // First index whose prefix max reaches value: that entry itself covers it.
+  let left = 0;
+  let right = last;
+  while (left < right) {
+    const mid = (left + right) >> 1;
+    if (maxes[mid] >= value) right = mid;
+    else left = mid + 1;
+  }
+  return entries[left];
+}
+
+/**
+ * Look up an IP in a parsed list.
+ * @returns {{ listed: boolean, cidr: string|null, valid: boolean }}
+ */
+function lookupIp(ip, list) {
+  const parsed = parseIp(ip);
+  if (!parsed) return { listed: false, cidr: null, valid: false };
+  if (!list || (parsed.family === 'v4' ? !Array.isArray(list.v4) : !Array.isArray(list.v6))) {
+    return { listed: false, cidr: null, valid: true };
+  }
+  const entries = parsed.family === 'v4' ? list.v4 : list.v6;
+  const hit = find(entries, parsed.value);
+  return { listed: Boolean(hit), cidr: hit ? hit.cidr : null, valid: true };
+}
+
+// ---- src/gpu.js ----
+/**
+ * Browser GPU probes. Kept separate so the logger and the detector read the
+ * exact same fields.
+ *
+ * Every probe is defensive: hostile getters, throwing stubs and non-thenable
+ * return values must never reject collection. A probe that could not run
+ * reports `error`; the scorer treats that as "unknown" (no data), never as a
+ * pass and never as VM evidence.
+ */
+
+
+
+const HIGH_ENTROPY_HINTS = [
+  'architecture',
+  'bitness',
+  'model',
+  'platformVersion',
+  'uaFullVersion',
+  'fullVersionList',
+  'formFactors'
+];
+
+/** True when a WebGPU adapter looks software-rendered. */
+function isSoftwareWebGpu(webgpu) {
+  if (!webgpu || webgpu.available !== true || webgpu.error) return false;
+  if (webgpu.fallback === true) return true;
+  const text = [webgpu.vendor, webgpu.architecture, webgpu.device, webgpu.description]
+    .filter(Boolean)
+    .join(' ');
+  return text ? SOFTWARE_GPU.test(text) : false;
+}
+
+/**
+ * True when a WebGL context created with failIfMajorPerformanceCaveat succeeds
+ * (Chrome's "hardware accelerated" signal). False when a probe ran and only a
+ * software/blocked context was available; null when there is no document or
+ * the probe itself failed (so the scorer leaves the check unknown).
+ */
+function probeWebGLHardwareOnly(doc = globalThis.document) {
+  let createElement;
+  try {
+    createElement = doc?.createElement;
+  } catch {
+    return null;
+  }
+  if (typeof createElement !== 'function') return null;
+
+  let probed = false;
+  for (const kind of ['webgl2', 'webgl']) {
+    let canvas;
+    try {
+      canvas = createElement.call(doc, 'canvas');
+    } catch {
+      continue;
+    }
+    if (!canvas) continue;
+    let getContext;
+    let addEventListener;
+    try {
+      getContext = canvas.getContext;
+      addEventListener = canvas.addEventListener;
+    } catch {
+      continue;
+    }
+    if (typeof getContext !== 'function' || typeof addEventListener !== 'function') continue;
+    try {
+      // A real canvas accepts this listener; a stub that throws is not probeable.
+      addEventListener.call(canvas, 'webglcontextcreationerror', () => {}, { once: true });
+      const gl = getContext.call(canvas, kind, { failIfMajorPerformanceCaveat: true });
+      if (gl) {
+        // A real context answers a basic getParameter() call; a stub that
+        // throws (or lacks the method) is an errored probe, not "hardware".
+        if (typeof gl.getParameter !== 'function') continue;
+        gl.getParameter(gl.VERSION);
+        return true;
+      }
+      probed = true;
+    } catch {
+      /* this context kind failed; do not count it as a clean "no hardware" probe */
+    }
+  }
+  return probed ? false : null;
+}
+
+/** Probe WebGL1 or WebGL2 via a throwaway canvas. Never throws. */
+function probeWebGL(kind, doc = globalThis.document) {
+  let createElement;
+  try {
+    createElement = doc?.createElement;
+  } catch (e) {
+    return { available: false, error: String(e), eventError: null };
+  }
+  if (typeof createElement !== 'function') {
+    return { available: false, error: 'no-document', eventError: null };
+  }
+
+  let canvas;
+  try {
+    canvas = createElement.call(doc, 'canvas');
+  } catch (e) {
+    return { available: false, error: String(e), eventError: null };
+  }
+  if (!canvas) return { available: false, error: 'canvas-unavailable', eventError: null };
+
+  let getContext;
+  let addEventListener;
+  try {
+    getContext = canvas.getContext;
+    addEventListener = canvas.addEventListener;
+  } catch (e) {
+    return { available: false, error: String(e), eventError: null };
+  }
+  if (typeof getContext !== 'function' || typeof addEventListener !== 'function') {
+    return { available: false, error: 'canvas-unavailable', eventError: null };
+  }
+
+  let eventError = null;
+  try {
+    addEventListener.call(
+      canvas,
+      'webglcontextcreationerror',
+      (e) => {
+        eventError = (e && e.statusMessage) || 'context creation error';
+      },
+      { once: true }
+    );
+  } catch (e) {
+    return { available: false, error: String(e), eventError: null };
+  }
+
+  let gl = null;
+  try {
+    gl = getContext.call(canvas, kind);
+  } catch (e) {
+    return { available: false, error: String(e), eventError };
+  }
+  if (!gl) return { available: false, eventError };
+
+  let ext = null;
+  let maxTextureSize = null;
+  let extensions = null;
+  let renderer = null;
+  let vendor = null;
+  let version = null;
+  try {
+    version = gl.getParameter(gl.VERSION);
+    renderer = gl.getParameter(gl.RENDERER);
+    vendor = gl.getParameter(gl.VENDOR);
+    maxTextureSize = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+    ext = gl.getExtension('WEBGL_debug_renderer_info');
+    extensions = gl.getSupportedExtensions() || [];
+  } catch (e) {
+    return { available: false, error: String(e), eventError };
+  }
+
+  const out = {
+    available: true,
+    version,
+    renderer,
+    vendor,
+    unmaskedRenderer: null,
+    unmaskedVendor: null,
+    rendererSource: 'masked',
+    maxTextureSize,
+    extensions
+  };
+  if (ext) {
+    try {
+      out.unmaskedRenderer = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
+      out.unmaskedVendor = gl.getParameter(ext.UNMASKED_VENDOR_WEBGL);
+      out.rendererSource = 'unmasked';
+    } catch {
+      /* leave masked values */
+    }
+  }
+  return out;
+}
+
+/**
+ * Probe WebGPU adapter info. Never rejects.
+ * A probe error returns { available: true, error } so the scorer can mark the
+ * WebGPU check unknown instead of treating it as "no adapter".
+ */
+async function probeWebGPU(nav = globalThis.navigator) {
+  try {
+    if (!nav) return { available: true, error: 'no-navigator' };
+    const gpu = nav.gpu;
+    if (!gpu) return { available: false };
+    if (typeof gpu.requestAdapter !== 'function') {
+      return { available: true, error: 'requestAdapter is not a function' };
+    }
+    const adapter = await gpu.requestAdapter();
+    if (!adapter) return { available: true, adapter: null };
+
+    let info = adapter.info;
+    if (!info && typeof adapter.requestAdapterInfo === 'function') {
+      try {
+        const pending = adapter.requestAdapterInfo();
+        info = pending && typeof pending.then === 'function' ? await pending : null;
+      } catch {
+        info = null;
+      }
+    }
+    return {
+      available: true,
+      vendor: info?.vendor ?? '',
+      architecture: info?.architecture ?? '',
+      device: info?.device ?? '',
+      description: info?.description ?? '',
+      fallback: adapter.isFallbackAdapter === true || info?.isFallbackAdapter === true
+    };
+  } catch (e) {
+    return { available: true, error: String(e) };
+  }
+}
+
+function lowEntropy(uad) {
+  const brands = uad.brands;
+  return {
+    brands: Array.isArray(brands) ? brands.slice() : [],
+    mobile: uad.mobile === true,
+    platform: typeof uad.platform === 'string' ? uad.platform : ''
+  };
+}
+
+/** Low-entropy UA-CH (synchronous). Never throws; null when unavailable. */
+function probeUADataSync(nav = globalThis.navigator) {
+  try {
+    const uad = nav?.userAgentData;
+    if (!uad) return null;
+    return lowEntropy(uad);
+  } catch (e) {
+    return { brands: [], mobile: false, platform: '', error: String(e) };
+  }
+}
+
+/** High-entropy UA-CH (async). Never rejects. */
+async function probeUAData(nav = globalThis.navigator) {
+  let uad;
+  let base;
+  try {
+    uad = nav?.userAgentData;
+    if (!uad) return null;
+    base = lowEntropy(uad);
+  } catch (e) {
+    return { brands: [], mobile: false, platform: '', error: String(e) };
+  }
+
+  let request;
+  try {
+    request = uad.getHighEntropyValues;
+  } catch (e) {
+    return { ...base, error: String(e) };
+  }
+  if (typeof request !== 'function') return base;
+
+  try {
+    const pending = request.call(uad, HIGH_ENTROPY_HINTS.slice());
+    if (!pending || typeof pending.then !== 'function') {
+      return { ...base, error: 'getHighEntropyValues did not return a promise' };
+    }
+    const high = await pending;
+    if (!high || typeof high !== 'object') {
+      return { ...base, error: 'getHighEntropyValues resolved to a non-object' };
+    }
+    return { ...base, ...high };
+  } catch (e) {
+    return { ...base, error: String(e) };
+  }
+}
+
+// ---- src/spoofing.js ----
+/**
+ * Consistency checks. A mismatch suggests spoofing/tampering, which is NOT
+ * the same thing as being a VM, so this never feeds the VM verdict.
+ *
+ * Privacy-hardened browsers (Brave, Firefox RFP, Tor Browser, some extensions)
+ * can also trip these checks. Treat "yes" as a hint, not proof.
+ */
+
+
+
+function glRenderer(v) {
+  return v?.unmaskedRenderer || v?.renderer || null;
+}
+
+function glVendor(v) {
+  return v?.unmaskedVendor || v?.vendor || null;
+}
+
+function compareFamilies(a, b) {
+  // google is the ANGLE wrapper; virtual families are handled by the VM tier.
+  const skip = new Set([null, undefined, 'google', 'vmware', 'virtualbox', 'parallels', 'qxl', 'virtio', 'bochs', 'xen']);
+  if (skip.has(a) || skip.has(b)) return 'unknown';
+  return a === b ? 'match' : 'mismatch';
+}
+
+/**
+ * @param {object} s normalized snapshot
+ * @returns {{ spoofing: 'yes'|'no'|'unknown', spoofingReasons: Array<{id:string,label:string,detail:string}> }}
+ */
+function checkSpoofing(s) {
+  const reasons = [];
+  const flag = (id, label, detail) => reasons.push({ id, label, detail });
+  let executed = 0;
+
+  // 1. WebGL vendor vs WebGL renderer (catches hand-edited renderer strings).
+  for (const key of ['webgl2', 'webgl1']) {
+    const gl = s[key];
+    if (!gl || !gl.available) continue;
+    const vf = vendorFamily(glVendor(gl));
+    const rf = vendorFamily(glRenderer(gl));
+    const verdict = compareFamilies(vf, rf);
+    if (verdict === 'unknown') continue;
+    executed++;
+    if (verdict === 'mismatch') {
+      flag('webgl_vendor_renderer', 'WebGL vendor and renderer disagree', `${key}: vendor looks like ${vf}, renderer looks like ${rf}`);
+    }
+  }
+
+  // 2. WebGL vs WebGPU adapter vendor.
+  if (s.webgpu && s.webgpu.available && !s.webgpu.error) {
+    const wf = webgpuFamily(s.webgpu.vendor);
+    for (const key of ['webgl2', 'webgl1']) {
+      const gl = s[key];
+      if (!gl || !gl.available) continue;
+      const gf = vendorFamily(glVendor(gl));
+      const verdict = compareFamilies(gf, wf);
+      if (verdict === 'unknown') continue;
+      executed++;
+      if (verdict === 'mismatch') {
+        flag('webgl_webgpu_vendor', 'WebGL and WebGPU report different GPU vendors', `${key}: WebGL looks like ${gf}, WebGPU vendor is ${JSON.stringify(s.webgpu.vendor)} (${wf})`);
+      }
+      break;
+    }
+  }
+
+  // 3. UA platform vs UA-CH platform.
+  const pf = platformFamily(s.platform);
+  const uf = uachPlatformFamily(s.uaData?.platform);
+  if (pf && uf) {
+    executed++;
+    const androidOnLinux = uf === 'android' && pf === 'linux'; // Android reports navigator.platform "Linux armv8l"
+    if (pf !== uf && !androidOnLinux) {
+      flag('platform_uach', 'navigator.platform and UA-CH platform disagree', `navigator.platform ${JSON.stringify(s.platform)} (${pf}) vs UA-CH ${JSON.stringify(s.uaData.platform)} (${uf})`);
+    }
+  }
+
+  // 4. UA Chrome major vs UA-CH Chrome major. Skipped for HeadlessChrome.
+  if (typeof s.userAgent === 'string' && !HEADLESS_UA.test(s.userAgent)) {
+    const um = uaChromeMajor(s.userAgent);
+    const cm = uachChromeMajor(s.uaData?.fullVersionList);
+    if (um != null && cm != null) {
+      executed++;
+      if (um !== cm) {
+        flag('ua_uach_version', 'User-Agent Chrome version and UA-CH version disagree', `UA Chrome/${um} vs UA-CH Chrome/${cm}`);
+      }
+    }
+  }
+
+  return {
+    spoofing: reasons.length ? 'yes' : executed > 0 ? 'no' : 'unknown',
+    spoofingReasons: reasons
+  };
+}
+
+// ---- src/score.js ----
+/**
+ * Pure scoring core: snapshot in, verdict out. No browser APIs here, so the
+ * same code scores live detection, logger JSON files, and training fixtures.
+ */
+
+
+
+
+
+
+
+function num(v) {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+// JSON-safe deep clone for pass-through data (uaData, timing, languages,
+// extensions). BigInt becomes a string, non-finite numbers and functions become
+// null/omitted, circular links become "[Circular]", and __proto__ keys are
+// dropped, so JSON.stringify(result) can never throw and result.signals never
+// shares mutable objects with the input.
+function cloneJsonSafe(value, seen = new WeakMap(), stack = new WeakSet()) {
+  if (value === null) return null;
+  const type = typeof value;
+  if (type === 'string' || type === 'boolean') return value;
+  if (type === 'number') return Number.isFinite(value) ? value : null;
+  if (type === 'bigint') return value.toString();
+  if (type !== 'object') return undefined;
+  if (stack.has(value)) return '[Circular]';
+  if (seen.has(value)) return seen.get(value);
+
+  stack.add(value);
+  let out;
+  if (Array.isArray(value)) {
+    out = new Array(value.length);
+    seen.set(value, out);
+    for (let i = 0; i < value.length; i++) {
+      let item;
+      try {
+        item = value[i];
+      } catch {
+        item = undefined;
+      }
+      out[i] = cloneJsonSafe(item, seen, stack);
+    }
+  } else {
+    out = {};
+    seen.set(value, out);
+    let keys = [];
+    try {
+      keys = Object.keys(value);
+    } catch {
+      keys = [];
+    }
+    for (const key of keys) {
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+      let item;
+      try {
+        item = value[key];
+      } catch {
+        continue;
+      }
+      const cloned = cloneJsonSafe(item, seen, stack);
+      if (cloned !== undefined) out[key] = cloned;
+    }
+  }
+  stack.delete(value);
+  return out;
+}
+
+function errorOf(raw) {
+  return typeof raw?.error === 'string' && raw.error ? raw.error : null;
+}
+
+function normalizeGl(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const error = errorOf(raw);
+  return {
+    // An errored probe is "no data", never "WebGL unavailable".
+    available: !error && raw.available === true,
+    renderer: typeof raw.renderer === 'string' ? raw.renderer : null,
+    vendor: typeof raw.vendor === 'string' ? raw.vendor : null,
+    unmaskedRenderer: typeof raw.unmaskedRenderer === 'string' ? raw.unmaskedRenderer : null,
+    unmaskedVendor: typeof raw.unmaskedVendor === 'string' ? raw.unmaskedVendor : null,
+    maxTextureSize: num(raw.maxTextureSize),
+    extensions: Array.isArray(raw.extensions) ? cloneJsonSafe(raw.extensions) : null,
+    error
+  };
+}
+
+function normalizeGpu(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const error = errorOf(raw);
+  if (raw.available !== true || error) {
+    return {
+      available: raw.available === true && !error,
+      hasAdapter: error ? null : false,
+      vendor: '',
+      architecture: '',
+      device: '',
+      description: '',
+      fallback: false,
+      error
+    };
+  }
+  // Probes report { available: true, adapter: null } when requestAdapter() returned null.
+  // Also keep a previously normalized hasAdapter so normalizing twice is idempotent.
+  const hasAdapter = typeof raw.hasAdapter === 'boolean' ? raw.hasAdapter && raw.adapter !== null : raw.adapter === null ? false : true;
+  return {
+    available: true,
+    hasAdapter,
+    vendor: typeof raw.vendor === 'string' ? raw.vendor : '',
+    architecture: typeof raw.architecture === 'string' ? raw.architecture : '',
+    device: typeof raw.device === 'string' ? raw.device : '',
+    description: typeof raw.description === 'string' ? raw.description : '',
+    fallback: raw.fallback === true,
+    error: null
+  };
+}
+
+function field(obj, key) {
+  try {
+    return obj == null ? undefined : obj[key];
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Fill in missing fields so live collection and logger files share one shape.
+ * Legacy `voices` / `devices` fields are ignored (they were never scored).
+ * Pass-through objects are deep-cloned so the result never aliases the input.
+ */
+function normalizeSnapshot(raw = {}) {
+  const r = raw && (typeof raw === 'object' || typeof raw === 'function') ? raw : {};
+  const scrRaw = field(r, 'screen');
+  const scr = scrRaw && typeof scrRaw === 'object' ? scrRaw : {};
+  const winRaw = field(r, 'window');
+  const win = winRaw && typeof winRaw === 'object' ? winRaw : {};
+  const width = num(field(scr, 'width'));
+  const height = num(field(scr, 'height'));
+  const dpr = num(field(win, 'devicePixelRatio')) ?? 1;
+  const languagesRaw = field(r, 'languages');
+  const uaDataRaw = field(r, 'uaData');
+  const timingRaw = field(r, 'timing');
+  const webglHardwareOnly = field(r, 'webglHardwareOnly');
+  const label = field(r, 'label');
+  return {
+    userAgent: typeof field(r, 'userAgent') === 'string' ? field(r, 'userAgent') : '',
+    platform: typeof field(r, 'platform') === 'string' ? field(r, 'platform') : '',
+    languages: Array.isArray(languagesRaw) ? cloneJsonSafe(languagesRaw) : [],
+    timezone: typeof field(r, 'timezone') === 'string' ? field(r, 'timezone') : null,
+    hardwareConcurrency: num(field(r, 'hardwareConcurrency')),
+    deviceMemory: num(field(r, 'deviceMemory')),
+    webdriver: field(r, 'webdriver') === true,
+    maxTouchPoints: num(field(r, 'maxTouchPoints')),
+    secureContext: typeof field(r, 'secureContext') === 'boolean' ? field(r, 'secureContext') : null,
+    screen: {
+      width,
+      height,
+      availWidth: num(field(scr, 'availWidth')),
+      availHeight: num(field(scr, 'availHeight')),
+      colorDepth: num(field(scr, 'colorDepth'))
+    },
+    window: {
+      outerWidth: num(field(win, 'outerWidth')),
+      outerHeight: num(field(win, 'outerHeight')),
+      innerWidth: num(field(win, 'innerWidth')),
+      innerHeight: num(field(win, 'innerHeight')),
+      devicePixelRatio: dpr
+    },
+    physicalWidth: width != null ? Math.round(width * dpr) : null,
+    physicalHeight: height != null ? Math.round(height * dpr) : null,
+    // true = a WebGL context with failIfMajorPerformanceCaveat succeeded.
+    webglHardwareOnly: typeof webglHardwareOnly === 'boolean' ? webglHardwareOnly : null,
+    webgl1: normalizeGl(field(r, 'webgl1')),
+    webgl2: normalizeGl(field(r, 'webgl2')),
+    webgpu: normalizeGpu(field(r, 'webgpu')),
+    uaData: uaDataRaw && typeof uaDataRaw === 'object' ? cloneJsonSafe(uaDataRaw) : null,
+    timing: timingRaw && typeof timingRaw === 'object' ? cloneJsonSafe(timingRaw) : null,
+    label: typeof label === 'string' ? label : null
+  };
+}
+
+function round(x, places = 3) {
+  const f = 10 ** places;
+  return Math.round(x * f) / f;
+}
+
+function glCandidates(s) {
+  const out = [];
+  for (const [key, gl] of [['webgl2', s.webgl2], ['webgl1', s.webgl1]]) {
+    if (!gl || !gl.available || gl.error) continue;
+    const value = gl.unmaskedRenderer || gl.renderer;
+    if (value) out.push({ source: `${key}.renderer`, value });
+  }
+  return out;
+}
+
+function glVendorCandidates(s) {
+  const out = [];
+  for (const [key, gl] of [['webgl2', s.webgl2], ['webgl1', s.webgl1]]) {
+    if (!gl || !gl.available || gl.error) continue;
+    const value = gl.unmaskedVendor || gl.vendor;
+    if (value) out.push({ source: `${key}.vendor`, value });
+  }
+  return out;
+}
+
+/**
+ * Score a snapshot with weighted log-odds. `score` is a unitless sum of
+ * weights, NOT a probability or a chance of being a VM.
+ *
+ * @param {object} rawSnapshot browser snapshot, logger JSON, or fixture
+ * @param {object} [options]
+ * @param {object} [options.weights] partial override merged over weights.json
+ * @param {{ listed: boolean, source?: string, matchedCidr?: string|null }} [options.network] server-side IP list result
+ * @param {string} [options.ip] client IP (server-side only)
+ * @param {object} [options.ipList] parsed list from parseList()
+ * @returns {object} result
+ */
+function score(rawSnapshot, options = {}) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const s = normalizeSnapshot(rawSnapshot);
+  const w = opts.weights ? mergeWeights(DEFAULT_WEIGHTS, opts.weights) : DEFAULT_WEIGHTS;
+  const hits = [];
+
+  // Status of every check: 'hit' (signal fired), 'pass' (data present, no
+  // signal), 'unknown' (no data was available, so the verdict means "no
+  // evidence" rather than "checked and clean") or 'disabled'.
+  const checks = {};
+  for (const id of Object.keys(w.checks || {})) checks[id] = 'unknown';
+  if (checks['timing.slow_readback'] && !w.timing?.enabled) checks['timing.slow_readback'] = 'disabled';
+  checks['network.ip_list'] = 'unknown';
+
+  const fired = new Set();
+  const add = (id, detail) => {
+    const c = w.checks?.[id];
+    if (!c || typeof c.weight !== 'number' || c.weight === 0) return;
+    if (id in checks) checks[id] = 'hit';
+    fired.add(id);
+    hits.push({ id, tier: c.tier, label: c.label, detail, rawWeight: c.weight });
+  };
+  const pass = (id) => {
+    if (checks[id] !== 'hit') checks[id] = 'pass';
+  };
+
+  // ---- Hard tier: virtual GPU names -------------------------------------
+  const renderers = glCandidates(s);
+  const vendors = glVendorCandidates(s);
+
+  if (renderers.length) {
+    const hardRenderer = renderers.find((r) => VIRTUAL_GPU.test(r.value));
+    if (hardRenderer) add('hard.vm_gpu_renderer', `${hardRenderer.source}: ${hardRenderer.value}`);
+    if (!fired.has('hard.vm_gpu_renderer')) pass('hard.vm_gpu_renderer');
+  }
+
+  if (vendors.length) {
+    const hardVendor = vendors.find((v) => VIRTUAL_VENDOR.test(v.value));
+    if (hardVendor) add('hard.vm_gpu_vendor', `${hardVendor.source}: ${hardVendor.value}`);
+    if (!fired.has('hard.vm_gpu_vendor')) pass('hard.vm_gpu_vendor');
+  }
+
+  // ---- Medium tier: no GPU acceleration ---------------------------------
+  const softwareRenderer = renderers.find((r) => SOFTWARE_GPU.test(r.value));
+  const softwareWebGpu = isSoftwareWebGpu(s.webgpu);
+  const webgpuText =
+    s.webgpu && s.webgpu.available === true && !s.webgpu.error
+      ? [s.webgpu.vendor, s.webgpu.architecture, s.webgpu.device, s.webgpu.description].filter(Boolean).join(' ')
+      : '';
+  if (softwareRenderer) {
+    add('medium.software_renderer', `${softwareRenderer.source}: ${softwareRenderer.value}`);
+  } else if (softwareWebGpu) {
+    add('medium.software_renderer', `webgpu: ${webgpuText}`);
+  } else if (renderers.length || webgpuText) {
+    pass('medium.software_renderer');
+  }
+
+  // Rule 2: webglHardwareOnly false means no hardware acceleration at all.
+  if (s.webglHardwareOnly !== null) {
+    if (s.webglHardwareOnly === false) add('medium.webgl_no_hardware', 'webglHardwareOnly is false');
+    else pass('medium.webgl_no_hardware');
+  }
+
+  // A probe that errored is "no data": it must not count as "no WebGL".
+  const probedGl = (gl) => gl !== null && !gl.error;
+  const hasWebglProbes = probedGl(s.webgl1) || probedGl(s.webgl2);
+  const anyWebgl = Boolean((s.webgl1 && !s.webgl1.error && s.webgl1.available) || (s.webgl2 && !s.webgl2.error && s.webgl2.available));
+  if (hasWebglProbes) {
+    if (anyWebgl) pass('medium.no_webgl');
+    else add('medium.no_webgl', 'WebGL unavailable (webgl1 and webgl2 both failed)');
+  }
+
+  // ---- Weak tier: supporting reasons ONLY, never changes the verdict ----
+  // Window border, screen size, RAM and webdriver are recorded in signals but
+  // deliberately not scored (v0.1).
+  if (s.hardwareConcurrency != null) {
+    if (s.hardwareConcurrency <= 2) add('weak.few_cores', `hardwareConcurrency = ${s.hardwareConcurrency}`);
+    else pass('weak.few_cores');
+    if (s.hardwareConcurrency > 2 && s.hardwareConcurrency <= 4) add('weak.low_cores', `hardwareConcurrency = ${s.hardwareConcurrency}`);
+    else pass('weak.low_cores');
+  }
+
+  if (s.webgpu !== null && !s.webgpu.error) {
+    if (s.webgpu.available === true && s.webgpu.hasAdapter === false) {
+      add('weak.no_webgpu_adapter', 'requestAdapter() returned null');
+    } else {
+      pass('weak.no_webgpu_adapter');
+    }
+  }
+
+  // ---- Timing tier: recorded always, scored only once calibrated --------
+  if (s.timing && s.timing.available && typeof s.timing.ratio === 'number' && w.timing?.enabled) {
+    if (s.timing.ratio >= w.timing.thresholdRatio) {
+      add('timing.slow_readback', `GPU/CPU ratio ${round(s.timing.ratio, 2)} >= ${w.timing.thresholdRatio}`);
+    } else {
+      pass('timing.slow_readback');
+    }
+  }
+
+  // ---- Network tier: optional server-side list (weak, VPNs included) ----
+  let network = opts.network || null;
+  if (!network && opts.ip && opts.ipList) {
+    const res = lookupIp(opts.ip, opts.ipList);
+    network = { listed: res.listed, source: 'ipList', matchedCidr: res.cidr };
+  }
+  if (network) {
+    if (network.listed && w.network?.enabled !== false && (w.network?.maxPerCheck ?? 0) > 0) {
+      checks['network.ip_list'] = 'hit';
+      hits.push({
+        id: 'network.ip_list',
+        tier: 'network',
+        label: 'IP is in a VPN/datacenter list',
+        detail: `${network.source || 'list'}${network.matchedCidr ? `: ${network.matchedCidr}` : ''}`,
+        rawWeight: w.network.maxPerCheck
+      });
+    } else {
+      checks['network.ip_list'] = 'pass';
+    }
+  }
+
+  // ---- Tier caps: guarantees "medium alone never reaches vm" ------------
+  const tierTotals = {};
+  for (const h of hits) tierTotals[h.tier] = (tierTotals[h.tier] || 0) + h.rawWeight;
+  const scale = {};
+  for (const [tier, total] of Object.entries(tierTotals)) {
+    const cap = w.tierCaps?.[tier];
+    scale[tier] = typeof cap === 'number' && total > cap ? cap / total : 1;
+  }
+
+  const reasons = hits.map((h) => ({
+    id: h.id,
+    tier: h.tier,
+    label: h.label,
+    detail: h.detail,
+    weight: round(h.rawWeight * (scale[h.tier] ?? 1))
+  }));
+
+  let total = w.bias;
+  for (const h of hits) total += h.rawWeight * (scale[h.tier] ?? 1);
+  total = round(total);
+
+  const hasHard = hits.some((h) => h.tier === 'hard');
+  let verdict;
+  if (total >= w.thresholds.vm && hasHard) verdict = 'vm';
+  else if (total >= w.thresholds.unsure) verdict = 'unsure';
+  else verdict = 'real';
+
+  const { spoofing, spoofingReasons } = checkSpoofing(s);
+
+  return {
+    verdict,
+    score: total,
+    spoofing,
+    spoofingReasons,
+    reasons,
+    checks,
+    signals: s,
+    model: {
+      version: w.version,
+      bias: w.bias,
+      thresholds: { ...w.thresholds },
+      tierCaps: { ...w.tierCaps }
+    }
+  };
+}
+
+// ---- src/timing.js ----
+/**
+ * Optional deep mode: time GPU draw + pixel readback against a CPU task in a
+ * Web Worker. The result is the median of per-round ratios (gpuMs / cpuMs).
+ *
+ * This is noisy and driver-dependent. The measurement is always returned so
+ * it can be logged, but it is only scored when weights.timing.enabled is true.
+ */
+
+function median(values) {
+  const nums = (Array.isArray(values) ? values : [])
+    .filter((v) => typeof v === 'number' && Number.isFinite(v))
+    .sort((a, b) => a - b);
+  if (!nums.length) return null;
+  const mid = nums.length >> 1;
+  return nums.length % 2 ? nums[mid] : (nums[mid - 1] + nums[mid]) / 2;
+}
+
+/** Source of the inline worker. Exported so tests can at least syntax-check it. */
+function workerSource() {
+  return `
+self.onmessage = function (e) {
+  var opts = e.data || {};
+  var rounds = opts.rounds || 5;
+  var cpuIterations = opts.cpuIterations || 200000;
+  var draws = opts.draws || 40;
+  var size = opts.size || 384;
+  var ratios = [];
+  var error = null;
+  var glRenderer = null;
+
+  for (var r = 0; r < rounds; r++) {
+    var t0 = performance.now();
+    var x = 1;
+    for (var i = 0; i < cpuIterations; i++) { x = (x * 1664525 + 1013904223) >>> 0; }
+    var cpuMs = performance.now() - t0;
+    var gpuMs = null;
+    try {
+      var canvas = new OffscreenCanvas(size, size);
+      var gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+      if (!gl) {
+        error = 'no-webgl-in-worker';
+      } else {
+        var vsSrc = 'attribute vec2 a; void main(){ gl_Position = vec4(a, 0.0, 1.0); }';
+        var fsSrc = 'precision highp float; uniform float u; void main(){ float s = 0.0; for (int i = 0; i < 24; i++) { s += sin(gl_FragCoord.x * u + float(i)); } gl_FragColor = vec4(s * 0.01, gl_FragCoord.y / 1024.0, 0.0, 1.0); }';
+        var compile = function (type, src) {
+          var shader = gl.createShader(type);
+          gl.shaderSource(shader, src);
+          gl.compileShader(shader);
+          if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader) || 'shader compile failed');
+          return shader;
+        };
+        var vs = compile(gl.VERTEX_SHADER, vsSrc);
+        var fs = compile(gl.FRAGMENT_SHADER, fsSrc);
+        var prog = gl.createProgram();
+        gl.attachShader(prog, vs);
+        gl.attachShader(prog, fs);
+        gl.linkProgram(prog);
+        if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog) || 'link failed');
+        gl.useProgram(prog);
+        var buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+        var loc = gl.getAttribLocation(prog, 'a');
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+        var u = gl.getUniformLocation(prog, 'u');
+        var pixels = new Uint8Array(size * size * 4);
+        gl.viewport(0, 0, size, size);
+        // Warm-up draw so first-frame compile cost is not measured.
+        gl.uniform1f(u, 0.01);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        gl.finish();
+        var g0 = performance.now();
+        for (var d = 0; d < draws; d++) {
+          gl.uniform1f(u, 0.01 + d * 0.001);
+          gl.drawArrays(gl.TRIANGLES, 0, 3);
+        }
+        gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        gl.finish();
+        gpuMs = performance.now() - g0;
+        glRenderer = gl.getParameter(gl.RENDERER) || null;
+      }
+    } catch (err) {
+      error = String(err);
+    }
+    if (gpuMs != null && cpuMs > 0) ratios.push(gpuMs / cpuMs);
+  }
+  self.postMessage({ ratios: ratios, rounds: rounds, gl: glRenderer, error: error });
+};
+`;
+}
+
+/**
+ * Run the worker timing test. Returns { available, ratio, ratios, gl, error }.
+ * Never throws; resolves with available:false when workers/OffscreenCanvas
+ * are unavailable.
+ */
+async function runTimingTest(options = {}) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const { rounds = 5, cpuIterations = 200000, draws = 40, size = 384, timeoutMs = 10000 } = opts;
+  const hasWorker = typeof Worker === 'function' && typeof Blob === 'function' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function';
+  if (!hasWorker) return { available: false, reason: 'worker-unavailable', ratio: null };
+
+  let url;
+  try {
+    url = URL.createObjectURL(new Blob([workerSource()], { type: 'text/javascript' }));
+  } catch (e) {
+    return { available: false, reason: 'blob-unavailable', error: String(e), ratio: null };
+  }
+
+  return new Promise((resolve) => {
+    let worker;
+    let settled = false;
+    const done = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        worker?.terminate();
+      } catch {
+        /* ignore */
+      }
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        /* ignore */
+      }
+      resolve(result);
+    };
+    const timer = setTimeout(() => done({ available: false, reason: 'timeout', ratio: null }), timeoutMs);
+
+    try {
+      worker = new Worker(url);
+    } catch (e) {
+      return done({ available: false, reason: 'worker-construct-failed', error: String(e), ratio: null });
+    }
+    try {
+      worker.onmessage = (e) => {
+        try {
+          const raw = e && typeof e === 'object' ? e.data : null;
+          const d = raw && typeof raw === 'object' ? raw : {};
+          const rawRatios = d.ratios;
+          const ratios = Array.isArray(rawRatios)
+            ? rawRatios.filter((v) => typeof v === 'number' && Number.isFinite(v))
+            : [];
+          done({
+            available: ratios.length > 0,
+            ratio: median(ratios),
+            ratios,
+            rounds: d.rounds ?? rounds,
+            gl: d.gl ?? null,
+            error: d.error ?? null
+          });
+        } catch (err) {
+          done({ available: false, reason: 'worker-message-error', error: String(err), ratio: null });
+        }
+      };
+      worker.onerror = (err) => {
+        let message = 'worker error';
+        try {
+          message = (err && err.message) || message;
+        } catch {
+          /* keep the default message */
+        }
+        done({ available: false, reason: 'worker-error', error: String(message), ratio: null });
+      };
+      worker.postMessage({ rounds, cpuIterations, draws, size });
+    } catch (e) {
+      done({ available: false, reason: 'worker-failed', error: String(e), ratio: null });
+    }
+  });
+}
+
+// ---- src/collect.js ----
+/**
+ * Collect a raw snapshot from the browser. Every API is optional and guarded,
+ * so this works in bare Node too (returning mostly empty fields). Probes never
+ * reject or hang collection.
+ */
+
+
+
+const SCHEMA = 'vm-detect/1';
+
+function tryGet(fn, fallback = null) {
+  try {
+    const v = fn();
+    return v === undefined ? fallback : v;
+  } catch {
+    return fallback;
+  }
+}
+
+function read(obj, key) {
+  try {
+    return obj == null ? undefined : obj[key];
+  } catch {
+    return undefined;
+  }
+}
+
+function num(v) {
+  return typeof v === 'number' ? v : null;
+}
+
+function languagesOf(nav) {
+  const raw = read(nav, 'languages');
+  if (Array.isArray(raw)) {
+    try {
+      return raw.slice();
+    } catch {
+      return [];
+    }
+  }
+  const one = read(nav, 'language');
+  return typeof one === 'string' ? [one] : [];
+}
+
+function baseFields(env) {
+  const nav = read(env, 'navigator') ?? {};
+  const scr = read(env, 'screen') ?? {};
+  const winRaw = read(env, 'window');
+  const win = winRaw ?? env ?? {};
+  const docRaw = read(env, 'document');
+  // null (not undefined) so the probes do not fall back to globalThis.document.
+  const doc = docRaw === undefined ? null : docRaw;
+
+  const dprRaw = read(win, 'devicePixelRatio');
+  const dpr = typeof dprRaw === 'number' && dprRaw > 0 ? dprRaw : 1;
+  const width = num(read(scr, 'width'));
+  const height = num(read(scr, 'height'));
+  const secure = read(env, 'isSecureContext');
+
+  return {
+    schema: SCHEMA,
+    collectedAt: new Date().toISOString(),
+    secureContext: typeof secure === 'boolean' ? secure : null,
+    userAgent: typeof read(nav, 'userAgent') === 'string' ? read(nav, 'userAgent') : '',
+    platform: typeof read(nav, 'platform') === 'string' ? read(nav, 'platform') : '',
+    languages: languagesOf(nav),
+    timezone: tryGet(() => Intl.DateTimeFormat().resolvedOptions().timeZone, null),
+    hardwareConcurrency: num(read(nav, 'hardwareConcurrency')),
+    deviceMemory: num(read(nav, 'deviceMemory')),
+    webdriver: read(nav, 'webdriver') === true,
+    maxTouchPoints: num(read(nav, 'maxTouchPoints')),
+    screen: {
+      width,
+      height,
+      availWidth: num(read(scr, 'availWidth')),
+      availHeight: num(read(scr, 'availHeight')),
+      colorDepth: num(read(scr, 'colorDepth'))
+    },
+    window: {
+      outerWidth: num(read(win, 'outerWidth')),
+      outerHeight: num(read(win, 'outerHeight')),
+      innerWidth: num(read(win, 'innerWidth')),
+      innerHeight: num(read(win, 'innerHeight')),
+      devicePixelRatio: dpr
+    },
+    physicalWidth: width != null ? Math.round(width * dpr) : null,
+    physicalHeight: height != null ? Math.round(height * dpr) : null,
+    webglHardwareOnly: probeWebGLHardwareOnly(doc),
+    webgl2: probeWebGL('webgl2', doc),
+    webgl1: probeWebGL('webgl', doc)
+  };
+}
+
+function safeBaseFields(env) {
+  try {
+    return baseFields(env);
+  } catch {
+    // Last-resort snapshot: no API data, so every affected check stays unknown.
+    return baseFields(null);
+  }
+}
+
+/** Synchronous subset: WebGL + basic navigator/screen/window + low-entropy UA-CH. */
+function collectFromBrowserSync(env = globalThis) {
+  const navRaw = read(env, 'navigator');
+  const nav = navRaw === undefined ? null : navRaw;
+  return {
+    ...safeBaseFields(env),
+    webgpu: null,
+    uaData: probeUADataSync(nav)
+  };
+}
+
+/**
+ * Full snapshot: adds WebGPU and high-entropy UA-CH. Never rejects because of
+ * a probe; a failed probe is recorded as an error on that field.
+ * @param {object} [env] defaults to globalThis
+ */
+async function collectFromBrowser(env = globalThis) {
+  const base = safeBaseFields(env);
+  const navRaw = read(env, 'navigator');
+  const nav = navRaw === undefined ? null : navRaw;
+  let webgpu;
+  let uaData;
+  try {
+    [webgpu, uaData] = await Promise.all([probeWebGPU(nav), probeUAData(nav)]);
+  } catch (e) {
+    // Both probes are written never to reject; this is a final safety net.
+    webgpu = { available: true, error: String(e) };
+    uaData = { brands: [], mobile: false, platform: '', error: String(e) };
+  }
+  return { ...base, webgpu, uaData };
+}
+
+// ---- src/from-logger.js ----
+/**
+ * Adapter for samples collected by tools/logger.html ("vm-logger/1").
+ * The logger already emits the snapshot shape, so this mainly fills derived
+ * fields (physicalWidth/Height, defaults) and drops metadata plus legacy
+ * `voices` / `devices` fields, which are not part of a snapshot in this version.
+ */
+
+
+
+function fromLogger(loggerJson) {
+  const raw = loggerJson && typeof loggerJson === 'object' ? loggerJson : {};
+  return normalizeSnapshot({
+    ...raw,
+    label: typeof raw.label === 'string' ? raw.label : null
+  });
+}
+
+// ---- src/index.js ----
+/**
+ * browser-vm-detect — client-side VM detection for the browser.
+ *
+ * Public API:
+ *   detect(options)            async full check (WebGL + WebGPU + UA-CH)
+ *   detectSync(options)        sync subset (WebGL + basic navigator/screen/window)
+ *   score(snapshot, options)   pure scoring over a collected snapshot or logger JSON
+ *   collectFromBrowser(env)    raw browser snapshot (async)
+ *   collectFromBrowserSync()   sync subset snapshot
+ *   fromLogger(loggerJson)     normalize a tools/logger.html sample
+ *   runTimingTest(options)     optional worker timing measurement
+ *   parseList / lookupIp       optional server-side IP list helper
+ */
+
+
+
+
+
+
+
+
+
+const VERSION = '0.1.0-beta.0';
+
+/**
+ * Full detection. Collects a snapshot from the browser (or uses options.snapshot),
+ * optionally runs the deep timing test, then scores.
+ *
+ * @param {object} [options]
+ * @param {object} [options.env] browser globals (defaults to globalThis)
+ * @param {object} [options.snapshot] pre-built snapshot; skips collection
+ * @param {boolean} [options.deep] run the worker timing test (default false)
+ * @param {object} [options.timing] runTimingTest options
+ * @param {object} [options.weights] partial weights override
+ * @param {object} [options.network] server-side IP list result: { listed, source?, matchedCidr? }
+ * @param {string} [options.ip] client IP + options.ipList for direct lookup (server-side)
+ * @param {object} [options.ipList] parsed list from parseList()
+ * @returns {Promise<object>} result. Never rejects because of a failed probe.
+ */
+async function detect(options = {}) {
+  const opts = options && typeof options === 'object' ? options : {};
+  let snapshot;
+  try {
+    snapshot = opts.snapshot ? { ...opts.snapshot } : await collectFromBrowser(opts.env ?? globalThis);
+  } catch {
+    // Collection is written never to throw; this keeps detect() settling even
+    // for a hostile getter or patched browser global. Empty data = all unknown.
+    snapshot = {};
+  }
+  if (opts.deep && !snapshot.timing) {
+    try {
+      snapshot.timing = await runTimingTest(opts.timing);
+    } catch (e) {
+      snapshot.timing = { available: false, reason: 'worker-error', error: String(e), ratio: null };
+    }
+  }
+  return score(snapshot, opts);
+}
+
+/**
+ * Synchronous detection without WebGPU or high-entropy UA-CH.
+ * Faster, but weaker; prefer detect() when you can await.
+ */
+function detectSync(options = {}) {
+  const opts = options && typeof options === 'object' ? options : {};
+  let snapshot;
+  try {
+    snapshot = opts.snapshot ? { ...opts.snapshot } : collectFromBrowserSync(opts.env ?? globalThis);
+  } catch {
+    snapshot = {};
+  }
+  return score(snapshot, opts);
+}
+
+global.VmDetectLite = { detect, detectSync, score, normalizeSnapshot, collectFromBrowser, collectFromBrowserSync, fromLogger, checkSpoofing, runTimingTest, median, workerSource, parseList, parseCidr, lookupIp, DEFAULT_WEIGHTS, mergeWeights, VERSION };
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>
+(function () {
+  'use strict';
+  var api = window.VmDetectLite;
+  var $ = function (id) { return document.getElementById(id); };
+  var LABELS = api.DEFAULT_WEIGHTS.checks || {};
+  var STATUS_ORDER = { hit: 0, pass: 1, unknown: 2, disabled: 3 };
+
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function render(result) {
+    var v = result.verdict;
+    var badge = $('verdict');
+    badge.className = 'badge ' + v;
+    badge.textContent = v.toUpperCase();
+    $('score').textContent = String(result.score);
+    $('spoofing').textContent = result.spoofing;
+    $('model').textContent = result.model.version;
+
+    // Reasons
+    var reasons = result.reasons || [];
+    $('reasons').innerHTML = reasons.length
+      ? '<table><thead><tr><th>Signal</th><th>Tier</th><th>Weight</th><th>Detail</th></tr></thead><tbody>' +
+        reasons.map(function (r) {
+          return '<tr><td><b>' + esc(r.label) + '</b></td><td class="tier">' + esc(r.tier) + '</td><td>' + esc(r.weight) +
+            '</td><td>' + esc(r.detail) + '</td></tr>';
+        }).join('') + '</tbody></table>'
+      : '<span class="empty">No signal fired. See the checks table below for what was actually evaluated.</span>';
+
+    // Spoofing
+    var sr = result.spoofingReasons || [];
+    $('spoof').innerHTML = sr.length
+      ? '<table><thead><tr><th>Mismatch</th><th>Detail</th></tr></thead><tbody>' +
+        sr.map(function (r) {
+          return '<tr><td><b>' + esc(r.label) + '</b></td><td>' + esc(r.detail) + '</td></tr>';
+        }).join('') + '</tbody></table>'
+      : '<span class="empty">' + (result.spoofing === 'no' ? 'Consistency checks ran and found no mismatch.' : 'Not enough API data to run consistency checks.') + '</span>';
+
+    // Checks
+    var ids = Object.keys(result.checks || {});
+    ids.sort(function (a, b) {
+      var d = (STATUS_ORDER[result.checks[a]] || 9) - (STATUS_ORDER[result.checks[b]] || 9);
+      return d !== 0 ? d : a.localeCompare(b);
+    });
+    $('checks').innerHTML = ids.map(function (id) {
+      var status = result.checks[id];
+      var c = LABELS[id];
+      var tier = c ? c.tier : (id.indexOf('network.') === 0 ? 'network' : '');
+      var hit = reasons.filter(function (r) { return r.id === id; })[0];
+      var detail = hit ? hit.detail : (c ? c.label : (id === 'network.ip_list' ? 'IP is in a VPN/datacenter list' : ''));
+      if (status === 'unknown') detail = 'no data available for this check';
+      if (status === 'disabled') detail = 'not scored in this configuration';
+      return '<tr><td><code>' + esc(id) + '</code></td><td class="tier">' + esc(tier) + '</td>' +
+        '<td><span class="tag ' + esc(status) + '">' + esc(status) + '</span></td><td>' + esc(detail) + '</td></tr>';
+    }).join('');
+
+    var raw = JSON.parse(JSON.stringify(result));
+    delete raw.signals; // shown separately below so the JSON stays readable
+    $('raw').textContent = JSON.stringify(raw, null, 2) + '\n\n// signals\n' + JSON.stringify(result.signals, null, 2);
+  }
+
+  async function run() {
+    var btn = $('run');
+    btn.disabled = true;
+    $('status').textContent = 'collecting browser signals…';
+    try {
+      var result = await api.detect({ deep: $('deep').checked });
+      render(result);
+      $('status').textContent = 'done at ' + new Date().toLocaleTimeString();
+    } catch (e) {
+      $('status').textContent = 'error: ' + (e && e.message ? e.message : String(e));
+      $('raw').textContent = String(e && e.stack ? e.stack : e);
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  $('run').addEventListener('click', run);
+  if (!api) {
+    $('status').textContent = 'bundle failed to load';
+    $('raw').textContent = 'window.VmDetectLite is undefined';
+    return;
+  }
+  run();
+})();
+</script>
+</body>
+</html>
